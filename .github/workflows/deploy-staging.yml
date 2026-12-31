@@ -1,0 +1,68 @@
+# Publishes site/ (an already-built RALLY STAGING test build) to the Cloudflare Pages project
+# "rally-staging-preview" → https://rally-staging-preview.pages.dev/ . Staging only: never production.
+#
+# Needs one repository secret: CLOUDFLARE_API_TOKEN (Cloudflare → My Profile → API Tokens,
+# permission "Account · Cloudflare Pages · Edit" for this account only). Nothing else is secret.
+name: Deploy STAGING to Cloudflare Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', '.github/workflows/deploy-staging.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_ACCOUNT_ID: c6e7e8db4241e7fa2a9be693a8025d92
+      PROJECT: rally-staging-preview
+      SITE: https://rally-staging-preview.pages.dev
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Safety checks (staging only, nothing private)
+        run: |
+          set -eu
+          test -f site/index.html && test -f site/version.json && test -f site/_headers
+          fail() { echo "::error::$1"; exit 1; }
+          # never the production backend or the production domain
+          ! grep -rq 'tggmzjyhgayiwpubtdvu' site || fail 'production Supabase reference found'
+          [ ! -e site/CNAME ] || fail 'CNAME present (would claim a custom domain)'
+          # must point at the staging backend and carry the STAGING marker
+          grep -rq 'ueqhrgdezjfxkwbztgvx' site/assets || fail 'staging Supabase URL missing'
+          grep -q 'noindex' site/index.html || fail 'noindex meta missing'
+          # no secrets, source maps, env files or test credentials
+          ! grep -rqE 'sb_secret_[A-Za-z0-9]|c2VydmljZV9yb2xl|service_role' site || fail 'secret-looking string found'
+          [ -z "$(find site -name '*.map' -o -name '.env*')" ] || fail 'source map or .env file found'
+          ! grep -rqE 'rally-(qa|tester)-[0-9]+@' site || fail 'test account address found'
+          echo "build $(cat site/version.json)"
+
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -eu
+          [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || { echo '::error::repository secret CLOUDFLARE_API_TOKEN is not set'; exit 1; }
+          npx --yes wrangler@4 pages deploy site --project-name "$PROJECT" --branch main \
+            --commit-hash "$GITHUB_SHA" --commit-message "STAGING $(jq -r .build site/version.json)"
+
+      - name: Verify the live site serves this build
+        run: |
+          set -eu
+          want=$(jq -r .build site/version.json)
+          for i in $(seq 1 24); do
+            got=$(curl -fsS "$SITE/version.json?t=$(date +%s)" | jq -r .build || true)
+            echo "live: $got (want $want)"
+            [ "$got" = "$want" ] && exit 0
+            sleep 5
+          done
+          echo "::error::live site still serves $got, expected $want"; exit 1

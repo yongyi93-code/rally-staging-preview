@@ -8,4 +8,10 @@ accounts. Nobody can sign up here. The real app is at rallybadminton.com.
 - Push notifications are off; data here may be wiped at any time.
 - Source and tests live in the private app repository; this repo only holds the built files.
 
-Build: `00ee240` (see `version.json`).
+The built files live in `site/`. Every push to `main` that changes `site/` is checked
+(staging backend only, no production reference, no CNAME, no secrets / source maps / test
+credentials) and published by `.github/workflows/deploy-staging.yml` to
+https://rally-staging-preview.pages.dev/ . The workflow needs one repository secret,
+`CLOUDFLARE_API_TOKEN` (Cloudflare Pages · Edit, this account only).
+
+Build: `bd7ce5b` (see `site/version.json`).
