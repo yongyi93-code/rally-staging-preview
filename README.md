@@ -14,4 +14,4 @@ credentials) and published by `.github/workflows/deploy-staging.yml` to
 https://rally-staging-preview.pages.dev/ . The workflow needs one repository secret,
 `CLOUDFLARE_API_TOKEN` (Cloudflare Pages · Edit, this account only).
 
-Build: `bd7ce5b` (see `site/version.json`).
+Build: `1c38ed5` (see `site/version.json`).
